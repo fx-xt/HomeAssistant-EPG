@@ -220,7 +220,9 @@ def test_epg_llm_tool_is_restricted_to_the_assist_api_and_exposed_channels():
     assert 'api_id != llm.LLM_API_ASSIST' in source
     assert "async_should_expose(hass, assistant, entity_id)" in source
     assert 'name = f"{DOMAIN}__get_programme"' in source
+    assert 'name = f"{DOMAIN}__search_programmes"' in source
     assert "_lookup_programme(channels, channel_query, requested_at)" in source
+    assert "_search_programmes(channels, query, after, before)" in source
 
 
 def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
@@ -231,7 +233,13 @@ def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
         node
         for node in ast.walk(_tree("llm.py"))
         if isinstance(node, ast.FunctionDef)
-        and node.name in {"_channel_matches", "_lookup_programme"}
+        and node.name
+        in {
+            "_channel_matches",
+            "_matching_channels",
+            "_resolve_channel",
+            "_lookup_programme",
+        }
     ]
     module = ast.Module(body=nodes, type_ignores=[])
 
@@ -269,7 +277,7 @@ def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
 
     result = namespace["_lookup_programme"](
         [(coordinator, FakeChannel())],
-        "FOX 4.1",
+        "Fox 4",
         datetime.datetime(
             2026,
             12,
@@ -283,6 +291,127 @@ def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
     assert result["title"] == "FOX 4 News at 9 PM"
     assert result["channel_id"] == "4.1"
     assert result["requested_at"] == "2026-12-20T21:00:00-06:00"
+    try:
+        namespace["_resolve_channel"]([(coordinator, FakeChannel())], "Unknown")
+    except ValueError as err:
+        assert "'Unknown'" in str(err)
+    else:
+        raise AssertionError("An unmatched channel should raise an informative error")
+
+
+def test_llm_search_results_are_chronological_and_capped():
+    from typing import Any
+
+    function = _function("llm.py", "_search_programmes")
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {
+        "Any": Any,
+        "Channel": object,
+        "EpgDataUpdateCoordinator": object,
+        "datetime": datetime.datetime,
+    }
+    exec(
+        compile(ast.fix_missing_locations(module), "llm.py", "exec"),
+        namespace,
+    )
+
+    class FakeChannel:
+        id = "4.1"
+
+        def name(self):
+            return "FOX"
+
+        def search_programmes(self, query, after, before):
+            return [
+                {
+                    "title": f"Show {index}",
+                    "description": "Description",
+                    "subtitle": "Episode",
+                    "start_datetime": (
+                        datetime.datetime(2026, 12, 21, 12, tzinfo=datetime.timezone.utc)
+                        + datetime.timedelta(hours=index)
+                    ).isoformat(),
+                    "end_datetime": (
+                        datetime.datetime(2026, 12, 21, 13, tzinfo=datetime.timezone.utc)
+                        + datetime.timedelta(hours=index)
+                    ).isoformat(),
+                }
+                for index in reversed(range(11))
+            ]
+
+    after = datetime.datetime(2026, 12, 21, tzinfo=datetime.timezone.utc)
+    result = namespace["_search_programmes"](
+        [(SimpleNamespace(), FakeChannel())], "Show", after, None
+    )
+
+    assert result["total_matches"] == 11
+    assert result["truncated"] is True
+    assert len(result["results"]) == 10
+    assert result["results"][0]["title"] == "Show 0"
+    assert "description" in result["results"][0]
+
+
+def test_channel_search_finds_future_programmes_by_description_and_date_range():
+    function = next(
+        node
+        for node in ast.walk(_tree("guide_classes.py"))
+        if isinstance(node, ast.FunctionDef) and node.name == "search_programmes"
+    )
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {"datetime": datetime.datetime, "re": __import__("re")}
+    exec(
+        compile(ast.fix_missing_locations(module), "guide_classes.py", "exec"),
+        namespace,
+    )
+
+    zone = datetime.timezone(datetime.timedelta(hours=-6))
+
+    class FakeProgramme:
+        def __init__(self, start, title, description):
+            self._start = start
+            self._stop = start + datetime.timedelta(hours=1)
+            self.title = title
+            self.desc = description
+            self.sub_title = ""
+
+    class FakeChannel:
+        _time_zone = zone
+        _programmes = [
+            FakeProgramme(
+                datetime.datetime(2026, 12, 20, 15, tzinfo=zone),
+                "Chiefs Replay",
+                "Kansas City game",
+            ),
+            FakeProgramme(
+                datetime.datetime(2026, 12, 21, 19, 15, tzinfo=zone),
+                "Live: NFL Football",
+                "The Chiefs host the Patriots.",
+            ),
+            FakeProgramme(
+                datetime.datetime(2026, 12, 22, 18, tzinfo=zone),
+                "Chiefs Weekly",
+                "Team news and analysis.",
+            ),
+            FakeProgramme(
+                datetime.datetime(2026, 12, 23, 18, tzinfo=zone),
+                "Chiefs Later",
+                "More team coverage.",
+            ),
+        ]
+
+    search_programmes = namespace["search_programmes"]
+    results = search_programmes(
+        FakeChannel(),
+        "Chiefs",
+        datetime.datetime(2026, 12, 20, 16, tzinfo=zone),
+        datetime.datetime(2026, 12, 23, tzinfo=zone),
+    )
+
+    assert [result["title"] for result in results] == [
+        "Live: NFL Football",
+        "Chiefs Weekly",
+    ]
+    assert results[0]["start_datetime"] == "2026-12-21T19:15:00-06:00"
 
 
 def test_llm_lookup_interprets_offset_free_datetime_in_home_assistant_timezone():

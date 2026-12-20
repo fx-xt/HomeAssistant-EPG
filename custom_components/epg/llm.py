@@ -29,7 +29,9 @@ def async_get_tools(
         return None
     if not _get_exposed_channels(hass, llm_context.assistant):
         return None
-    return llm_component.LLMTools(tools=[GetProgrammeTool()])
+    return llm_component.LLMTools(
+        tools=[GetProgrammeTool(), SearchProgrammesTool()]
+    )
 
 
 def _get_exposed_channels(
@@ -72,16 +74,58 @@ def _parse_requested_time(hass: HomeAssistant, value: str) -> datetime:
 
 
 def _channel_matches(query: str, channel: Channel) -> bool:
-    """Match an exact channel ID/name or an ID mentioned in a natural-language label."""
+    """Match a channel ID, display name, or combination of name and number."""
     normalized_query = query.casefold().strip()
     if normalized_query in {channel.id.casefold(), channel.name().casefold()}:
         return True
-    return bool(
-        re.search(
-            rf"(?<![\w]){re.escape(channel.id.casefold())}(?![\w])",
-            normalized_query,
-        )
+    query_tokens = set(re.findall(r"[\w]+", normalized_query))
+    channel_tokens = set(
+        re.findall(r"[\w]+", f"{channel.name()} {channel.id}".casefold())
     )
+    return bool(query_tokens) and query_tokens.issubset(channel_tokens)
+
+
+def _matching_channels(
+    channels: list[tuple[EpgDataUpdateCoordinator, Channel]], query: str
+) -> list[tuple[EpgDataUpdateCoordinator, Channel]]:
+    """Return exposed channels matching a channel ID or display name."""
+    return [
+        (coordinator, channel)
+        for coordinator, channel in channels
+        if _channel_matches(query, channel)
+    ]
+
+
+def _resolve_channel(
+    channels: list[tuple[EpgDataUpdateCoordinator, Channel]], query: str
+) -> tuple[EpgDataUpdateCoordinator, Channel]:
+    """Resolve a single exposed channel or raise an informative error."""
+    matches = _matching_channels(channels, query)
+    if not matches:
+        available_channels = ", ".join(
+            f"{channel.name()} ({channel.id})"
+            for _, channel in channels[:20]
+        )
+        if len(channels) > 20:
+            available_channels += f", and {len(channels) - 20} more"
+        available_message = (
+            f" Available exposed channels: {available_channels}."
+            if available_channels
+            else " No EPG channels are exposed to Assist."
+        )
+        raise HomeAssistantError(
+            f"No exposed EPG channel matched '{query}'.{available_message} "
+            "Use its channel ID or display name."
+        )
+    if len(matches) > 1:
+        matching_channels = ", ".join(
+            f"{channel.name()} ({channel.id})" for _, channel in matches
+        )
+        raise HomeAssistantError(
+            "More than one exposed EPG channel matched. Specify one of these channel "
+            f"IDs: {matching_channels}."
+        )
+    return matches[0]
 
 
 def _lookup_programme(
@@ -90,22 +134,8 @@ def _lookup_programme(
     requested_at: datetime,
 ) -> dict[str, Any]:
     """Look up one programme on a channel available to the assistant."""
-    matches = [
-        (coordinator, channel)
-        for coordinator, channel in channels
-        if _channel_matches(channel_query, channel)
-    ]
-    if not matches:
-        raise HomeAssistantError(
-            "No exposed EPG channel matched. Expose that channel's sensor to Assist "
-            "and use its channel ID or display name."
-        )
-    if len(matches) > 1:
-        raise HomeAssistantError(
-            "More than one exposed EPG channel matched. Specify its exact channel ID."
-        )
+    coordinator, channel = _resolve_channel(channels, channel_query)
 
-    coordinator, channel = matches[0]
     time_zone = dt_util.get_time_zone(coordinator.hass.config.time_zone)
     if time_zone is None:
         raise HomeAssistantError(
@@ -138,10 +168,11 @@ class GetProgrammeTool(llm.Tool):
     title = "Look up a TV programme"
     description = (
         "Use this tool to answer which programme is scheduled on a TV channel at a "
-        "specific time, including future times. Do not infer the schedule from the "
-        "sensor's current state. Pass the channel ID (for example 4.1) or its exact "
-        "display name. Pass the requested date and time as ISO 8601; interpret "
-        "relative dates and times in Home Assistant's local timezone."
+        "specific time, including future times. Only use it when the user gave a "
+        "specific time; do not invent one. For a show, team, or topic use "
+        "epg__search_programmes. For a channel and day without a time, search that "
+        "day's schedule instead. Pass the channel ID or display name and the "
+        "requested date and time as ISO 8601 in Home Assistant's local timezone."
     )
     integration = DOMAIN
     annotations = llm.ToolAnnotations(
@@ -168,3 +199,110 @@ class GetProgrammeTool(llm.Tool):
         return llm.ToolResult(
             data=_lookup_programme(channels, channel_query, requested_at)
         )
+
+
+class SearchProgrammesTool(llm.Tool):
+    """Search upcoming EPG listings by title, description, channel, and date."""
+
+    name = f"{DOMAIN}__search_programmes"
+    title = "Search upcoming TV programmes"
+    description = (
+        "Find future airing times for a show, team, event, or topic. Pass concise "
+        "distinctive words in query; optionally restrict by channel ID/name and an "
+        "ISO 8601 after/before time window. With no query, pass a channel and a "
+        "date window to list that channel's schedule. Do not invent a specific time "
+        "when the user only names a day. Results are limited to the ten soonest "
+        "matches; narrow the date window or query if more are needed."
+    )
+    integration = DOMAIN
+    annotations = llm.ToolAnnotations(
+        read_only=True,
+        destructive=False,
+        idempotent=True,
+        open_world=False,
+    )
+    parameters = probatio.Schema(
+        {
+            probatio.Optional("query"): str,
+            probatio.Optional("channel"): str,
+            probatio.Optional("after"): str,
+            probatio.Optional("before"): str,
+        }
+    )
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        """Search exposed channels for future schedule entries."""
+        if not llm_context.assistant:
+            raise HomeAssistantError("No Assist assistant context is available.")
+
+        args = tool_input.tool_args
+        query = args.get("query", "").strip()
+        channel_query = args.get("channel", "").strip()
+        after_value = args.get("after")
+        before_value = args.get("before")
+        if not query and (not channel_query or not (after_value or before_value)):
+            raise HomeAssistantError(
+                "Provide a show or topic to search for, or specify a channel and "
+                "date window to list its schedule."
+            )
+
+        after = (
+            _parse_requested_time(hass, after_value)
+            if after_value
+            else dt_util.now()
+        )
+        before = (
+            _parse_requested_time(hass, before_value)
+            if before_value
+            else None
+        )
+        if before is not None and before <= after:
+            raise HomeAssistantError(
+                "The end of the search window must be after its start."
+            )
+
+        channels = _get_exposed_channels(hass, llm_context.assistant)
+        if channel_query:
+            channels = [_resolve_channel(channels, channel_query)]
+        return llm.ToolResult(
+            data=_search_programmes(channels, query, after, before)
+        )
+
+
+def _search_programmes(
+    channels: list[tuple[EpgDataUpdateCoordinator, Channel]],
+    query: str,
+    after: datetime,
+    before: datetime | None,
+) -> dict[str, Any]:
+    """Search future listings and return a bounded, chronological result set."""
+    results = []
+    for _, channel in channels:
+        for programme in channel.search_programmes(query, after, before):
+            result = {
+                "channel_id": channel.id,
+                "channel_name": channel.name(),
+                **programme,
+            }
+            if not query:
+                result.pop("description", None)
+                result.pop("subtitle", None)
+            results.append(result)
+
+    results.sort(
+        key=lambda item: datetime.fromisoformat(item["start_datetime"])
+    )
+    return {
+        "found": bool(results),
+        "query": query or None,
+        "after": after.isoformat(),
+        "before": before.isoformat() if before else None,
+        "total_matches": len(results),
+        "truncated": len(results) > 10,
+        "results": results[:10],
+    }

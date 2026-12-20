@@ -1,6 +1,7 @@
 from homeassistant.util import dt as dt_util
 from datetime import datetime, date, timedelta
 from bs4 import BeautifulSoup
+import re
 import time
 import logging
 import pytz
@@ -192,6 +193,43 @@ class Channel:
             ).isoformat(),
             "end_datetime": programme._stop.astimezone(self._time_zone).isoformat(),
         }
+
+    def search_programmes(
+        self, query: str, after: datetime, before: datetime | None = None
+    ) -> list[dict[str, str]]:
+        """Find future programmes matching a title or description query."""
+        normalized_query = query.casefold().strip()
+        query_tokens = set(re.findall(r"[\w]+", normalized_query))
+        matches = []
+        for programme in self._programmes:
+            if programme._start < after or (
+                before is not None and programme._start >= before
+            ):
+                continue
+
+            searchable_text = (
+                f"{programme.title} {programme.desc} {programme.sub_title}"
+            ).casefold()
+            searchable_tokens = set(re.findall(r"[\w]+", searchable_text))
+            if normalized_query and normalized_query not in searchable_text and not (
+                query_tokens and query_tokens.issubset(searchable_tokens)
+            ):
+                continue
+
+            matches.append(
+                {
+                    "title": programme.title,
+                    "description": programme.desc or "No description",
+                    "subtitle": programme.sub_title or "No subtitle",
+                    "start_datetime": programme._start.astimezone(
+                        self._time_zone
+                    ).isoformat(),
+                    "end_datetime": programme._stop.astimezone(
+                        self._time_zone
+                    ).isoformat(),
+                }
+            )
+        return matches
 
     def get_current_title(self) -> str:
         p = self.get_current_programme()
