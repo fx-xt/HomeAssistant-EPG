@@ -4,6 +4,7 @@ import ast
 import datetime
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 COMPONENT = Path(__file__).parents[1] / "custom_components" / "epg"
@@ -156,6 +157,63 @@ def test_current_programme_attributes_are_exposed():
         and isinstance(node.slice, ast.Constant)
     }
     assert {"title", "start_time", "end_time"} <= assigned_keys
+
+
+def test_compact_attributes_keep_only_current_and_next_programme_data():
+    function = _function("sensor.py", "extra_state_attributes")
+    function.decorator_list = []
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {}
+    exec(
+        compile(ast.fix_missing_locations(module), "sensor.py", "exec"),
+        namespace,
+    )
+
+    class FakeChannel:
+        id = "4.1"
+
+        def get_programmes_per_day(self):
+            raise AssertionError("Compact mode must omit the full schedule")
+
+        def get_programmes_for_today(self):
+            raise AssertionError("Compact mode must omit the full schedule")
+
+        def get_current_desc(self):
+            raise AssertionError("Compact mode must omit descriptions")
+
+        def get_current_subtitle(self):
+            raise AssertionError("Compact mode must omit subtitles")
+
+        def get_current_programme(self):
+            return SimpleNamespace(
+                title="Current show", start_hour="15:00", end_hour="16:00"
+            )
+
+        def get_next_programme(self):
+            return SimpleNamespace(
+                title="Next show",
+                start_hour="16:00",
+                end_hour="17:00",
+                desc="Long description",
+                sub_title="Episode details",
+            )
+
+        def name(self):
+            return "Channel 4"
+
+        def icon(self):
+            return None
+
+    class FakeSensor:
+        _channel_data = FakeChannel()
+        _config_options = {"compact_attributes": True, "full_schedule": True}
+
+    attributes = namespace["extra_state_attributes"](FakeSensor())
+
+    assert attributes["title"] == "Current show"
+    assert attributes["next_program_title"] == "Next show"
+    assert attributes["next_program_start_time"] == "16:00"
+    assert not {"today", "tomorrow", "desc", "sub_title"} & attributes.keys()
 
 
 def test_first_refresh_runs_as_a_background_task():

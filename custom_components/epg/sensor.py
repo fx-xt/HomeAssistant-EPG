@@ -8,7 +8,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import aiohttp
 import pytz
@@ -413,20 +413,23 @@ class ChannelSensor(CoordinatorEntity[EpgDataUpdateCoordinator], SensorEntity):
         return "Unavailable"  # Or None if the channel data isn't found
 
     @property
-    def extra_state_attributes(self) -> dict[str, str] | None:
+    def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
         channel = self._channel_data
         if not channel:
             return None
 
-        if self._config_options.get("full_schedule"):
+        compact_attributes = self._config_options.get("compact_attributes", False)
+        if compact_attributes:
+            ret = {}
+        elif self._config_options.get("full_schedule"):
             ret = channel.get_programmes_per_day()
         else:
             ret = channel.get_programmes_for_today()
 
-        # Ensure 'desc' key exists even if description is None
-        ret["desc"] = channel.get_current_desc() or "No description"
-        ret["sub_title"] = channel.get_current_subtitle() or "No subtitle"
+        if not compact_attributes:
+            ret["desc"] = channel.get_current_desc() or "No description"
+            ret["sub_title"] = channel.get_current_subtitle() or "No subtitle"
 
         current_prog = channel.get_current_programme()
         if current_prog:
@@ -444,8 +447,9 @@ class ChannelSensor(CoordinatorEntity[EpgDataUpdateCoordinator], SensorEntity):
             ret["next_program_title"] = next_prog.title
             ret["next_program_start_time"] = next_prog.start_hour
             ret["next_program_end_time"] = next_prog.end_hour
-            ret["next_program_desc"] = next_prog.desc or "No description"
-            ret["next_program_sub_title"] = next_prog.sub_title or "No subtitle"
+            if not compact_attributes:
+                ret["next_program_desc"] = next_prog.desc or "No description"
+                ret["next_program_sub_title"] = next_prog.sub_title or "No subtitle"
         else:
             ret["next_program_title"] = "Unavailable"
 

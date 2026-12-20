@@ -5,9 +5,10 @@
         "data": {
           "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
+          "compact_attributes": "Compact sensor attributes (current/next only, Assist-friendly)",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the URL of an XMLTV feed hosted by your EPG server."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Compact attributes omit schedule lists and descriptions from channel sensors."
       },
       "channels": {
         "data": {
@@ -28,9 +29,10 @@
         "data": {
           "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
+          "compact_attributes": "Compact sensor attributes (current/next only, Assist-friendly)",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the URL of an XMLTV feed hosted by your EPG server."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Compact attributes omit schedule lists and descriptions from channel sensors."
       },
       "channels": {
         "data": {
