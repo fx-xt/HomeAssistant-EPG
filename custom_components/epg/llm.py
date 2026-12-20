@@ -168,8 +168,9 @@ class GetProgrammeTool(llm.Tool):
     title = "Look up a TV programme"
     description = (
         "Use this tool to answer which programme is scheduled on a TV channel at a "
-        "specific time, including future times. Only use it when the user gave a "
-        "specific time; do not invent one. For a show, team, or topic use "
+        "specific time, including right now. Only use it when the user gave a "
+        "specific time or asked what is airing now; do not invent a time. For a "
+        "show, team, or topic use "
         "epg__search_programmes. For a channel and day without a time, search that "
         "day's schedule instead. Pass the channel ID or display name and the "
         "requested date and time as ISO 8601 in Home Assistant's local timezone."
@@ -207,12 +208,14 @@ class SearchProgrammesTool(llm.Tool):
     name = f"{DOMAIN}__search_programmes"
     title = "Search upcoming TV programmes"
     description = (
-        "Find future airing times for a show, team, event, or topic. Pass concise "
-        "distinctive words in query; optionally restrict by channel ID/name and an "
-        "ISO 8601 after/before time window. With no query, pass a channel and a "
-        "date window to list that channel's schedule. Do not invent a specific time "
-        "when the user only names a day. Results are limited to the ten soonest "
-        "matches; narrow the date window or query if more are needed."
+        "Find current or future airing times for a show, team, event, or topic. Pass "
+        "concise distinctive words in query; optionally restrict by channel ID/name "
+        "and an ISO 8601 after/before time window. With no after bound, include a "
+        "programme that is airing now as well as future airings. For future-only "
+        "results, pass an after time. With no query, pass a channel and a date window "
+        "to list that channel's schedule. Do not invent a specific time when the user "
+        "only names a day. Results are limited to the ten soonest matches; narrow the "
+        "date window or query if more are needed."
     )
     integration = DOMAIN
     annotations = llm.ToolAnnotations(
@@ -256,6 +259,7 @@ class SearchProgrammesTool(llm.Tool):
             if after_value
             else dt_util.now()
         )
+        include_current = not after_value
         before = (
             _parse_requested_time(hass, before_value)
             if before_value
@@ -270,7 +274,9 @@ class SearchProgrammesTool(llm.Tool):
         if channel_query:
             channels = [_resolve_channel(channels, channel_query)]
         return llm.ToolResult(
-            data=_search_programmes(channels, query, after, before)
+            data=_search_programmes(
+                channels, query, after, before, include_current
+            )
         )
 
 
@@ -279,14 +285,20 @@ def _search_programmes(
     query: str,
     after: datetime,
     before: datetime | None,
+    include_current: bool = False,
 ) -> dict[str, Any]:
-    """Search future listings and return a bounded, chronological result set."""
+    """Search current and future listings, returning a bounded result set."""
     results = []
     for _, channel in channels:
-        for programme in channel.search_programmes(query, after, before):
+        for programme in channel.search_programmes(
+            query, after, before, include_current
+        ):
+            start = datetime.fromisoformat(programme["start_datetime"])
+            end = datetime.fromisoformat(programme["end_datetime"])
             result = {
                 "channel_id": channel.id,
                 "channel_name": channel.name(),
+                "currently_airing": include_current and start <= after < end,
                 **programme,
             }
             if not query:

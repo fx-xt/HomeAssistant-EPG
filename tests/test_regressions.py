@@ -222,7 +222,8 @@ def test_epg_llm_tool_is_restricted_to_the_assist_api_and_exposed_channels():
     assert 'name = f"{DOMAIN}__get_programme"' in source
     assert 'name = f"{DOMAIN}__search_programmes"' in source
     assert "_lookup_programme(channels, channel_query, requested_at)" in source
-    assert "_search_programmes(channels, query, after, before)" in source
+    assert "include_current = not after_value" in source
+    assert "_search_programmes(" in source
 
 
 def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
@@ -321,7 +322,9 @@ def test_llm_search_results_are_chronological_and_capped():
         def name(self):
             return "FOX"
 
-        def search_programmes(self, query, after, before):
+        def search_programmes(
+            self, query, after, before, include_current=False
+        ):
             return [
                 {
                     "title": f"Show {index}",
@@ -412,6 +415,47 @@ def test_channel_search_finds_future_programmes_by_description_and_date_range():
         "Chiefs Weekly",
     ]
     assert results[0]["start_datetime"] == "2026-12-21T19:15:00-06:00"
+
+
+def test_programme_search_can_include_a_matching_show_already_airing():
+    function = next(
+        node
+        for node in ast.walk(_tree("guide_classes.py"))
+        if isinstance(node, ast.FunctionDef) and node.name == "search_programmes"
+    )
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {"datetime": datetime.datetime, "re": __import__("re")}
+    exec(
+        compile(ast.fix_missing_locations(module), "guide_classes.py", "exec"),
+        namespace,
+    )
+
+    zone = datetime.timezone(datetime.timedelta(hours=-6))
+
+    class FakeProgramme:
+        _start = datetime.datetime(2026, 12, 20, 16, tzinfo=zone)
+        _stop = datetime.datetime(2026, 12, 20, 17, tzinfo=zone)
+        title = "S.W.A.T."
+        desc = "The team responds to an emergency."
+        sub_title = "Cuchillo"
+
+    class FakeChannel:
+        _time_zone = zone
+        _programmes = [FakeProgramme()]
+
+    search_programmes = namespace["search_programmes"]
+    now = datetime.datetime(2026, 12, 20, 16, 48, tzinfo=zone)
+
+    current_results = search_programmes(
+        FakeChannel(), "S.W.A.T show", now, include_current=True
+    )
+    future_only_results = search_programmes(
+        FakeChannel(), "S.W.A.T show", now, include_current=False
+    )
+
+    assert len(current_results) == 1
+    assert current_results[0]["title"] == "S.W.A.T."
+    assert future_only_results == []
 
 
 def test_llm_lookup_interprets_offset_free_datetime_in_home_assistant_timezone():

@@ -56,7 +56,7 @@ For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure
 
 ## Assist Integration
 
-Expose the channel sensor entities that Assist should be able to query in **Settings > Voice assistants > Expose**. HA-EPG contributes two read-only tools to Home Assistant's Assist LLM API: `epg__get_programme` looks up what's airing on a channel at a specific date and time, while `epg__search_programmes` searches future listings by show, team, event, or topic, optionally within a channel and date window. The search tool can also list a channel's schedule for a date window when no programme name is given. Results are limited to the ten soonest matches.
+Expose the channel sensor entities that Assist should be able to query in **Settings > Voice assistants > Expose**. HA-EPG contributes two read-only tools to Home Assistant's Assist LLM API: `epg__get_programme` looks up what's airing on a channel at a specific date and time, while `epg__search_programmes` searches current and future listings by show, team, event, or topic, optionally within a channel and date window. A title search includes a matching programme already airing unless a future-only start time is specified. The search tool can also list a channel's schedule for a date window when no programme name is given. Results are limited to the ten soonest matches.
 
 Conversation agents must support Home Assistant's LLM tools. For an external MCP client, configure Home Assistant's MCP Server integration to use the **Assist** API. The basic `GetLiveContext` result only includes entity state and does not provide these schedule tools by itself. The existing channel sensors and their schedule attributes remain available for dashboards; no extra sensors or custom prompt are required.
 

@@ -195,14 +195,40 @@ class Channel:
         }
 
     def search_programmes(
-        self, query: str, after: datetime, before: datetime | None = None
+        self,
+        query: str,
+        after: datetime,
+        before: datetime | None = None,
+        include_current: bool = False,
     ) -> list[dict[str, str]]:
-        """Find future programmes matching a title or description query."""
+        """Find matching programmes within a time window."""
         normalized_query = query.casefold().strip()
-        query_tokens = set(re.findall(r"[\w]+", normalized_query))
+        ignored_terms = {
+            "airing",
+            "game",
+            "is",
+            "on",
+            "program",
+            "programme",
+            "search",
+            "series",
+            "show",
+            "the",
+            "tv",
+            "upcoming",
+            "what",
+            "when",
+        }
+        query_tokens = {
+            token
+            for token in re.findall(r"[\w]+", normalized_query)
+            if token not in ignored_terms
+        }
+        compact_query = re.sub(r"[\W_]+", "", normalized_query)
         matches = []
         for programme in self._programmes:
-            if programme._start < after or (
+            is_current = programme._start <= after < programme._stop
+            if (programme._start < after and not (include_current and is_current)) or (
                 before is not None and programme._start >= before
             ):
                 continue
@@ -211,9 +237,14 @@ class Channel:
                 f"{programme.title} {programme.desc} {programme.sub_title}"
             ).casefold()
             searchable_tokens = set(re.findall(r"[\w]+", searchable_text))
-            if normalized_query and normalized_query not in searchable_text and not (
-                query_tokens and query_tokens.issubset(searchable_tokens)
-            ):
+            compact_text = re.sub(r"[\W_]+", "", searchable_text)
+            query_matches = (
+                normalized_query in searchable_text
+                or bool(compact_query) and compact_query in compact_text
+                or bool(query_tokens)
+                and query_tokens.issubset(searchable_tokens)
+            )
+            if normalized_query and not query_matches:
                 continue
 
             matches.append(
