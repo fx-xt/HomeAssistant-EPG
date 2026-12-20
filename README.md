@@ -4,21 +4,17 @@
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge)](https://github.com/hacs/integration)
 
-Home Assistant integration for EPG (Electronic Program Guide) sensors, using the [open-epg.com EPG guide](https://www.open-epg.com/app/index.php). This integration provides real-time program guide data as sensors within Home Assistant, allowing you to display current and upcoming TV programming.
-
-## EPG Source Update
-
-The integration now uses open-epg.com as its EPG data source. This change was implemented because bevy.be, the previous provider, has transitioned their services. This update is seamless for users and requires no configuration changes.
+Home Assistant integration for EPG (Electronic Program Guide) sensors. It reads XMLTV feeds from a self-hosted EPG server on your network, such as Dispatcharr, and exposes current and upcoming TV programming as Home Assistant sensors.
 
 ## Features
-- Retrieve EPG data from open-epg.com to create program guide sensors in Home Assistant.
-- Supports creating custom EPG files with specific channels for personalized tracking.
+- Retrieve XMLTV data from a configurable self-hosted feed URL.
+- Select which channels to expose as sensors.
 - Easy integration with Home Assistant's Lovelace UI to display TV programming data.
 
 ## Prerequisites
 - **Home Assistant**: Ensure you have Home Assistant installed.
 - **HACS**: [Home Assistant Community Store](https://hacs.xyz/) (recommended for easy installation).
-- **open-epg.com Account**: Required if using custom EPG files.
+- **Self-hosted XMLTV server**: For example, Dispatcharr configured to provide a feed reachable by Home Assistant.
   
 ## Installation 
 
@@ -30,7 +26,7 @@ The integration now uses open-epg.com as its EPG data source. This change was im
 
 ### Manual Installation
 1. Download the repository.
-2. Copy the `custom_components/EPG` folder into your Home Assistant configuration directory under `custom_components`.
+2. Copy the `custom_components/epg` folder into your Home Assistant configuration directory under `custom_components`.
 
 
 
@@ -46,23 +42,15 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
     
 3.  Follow the prompts:
     
-    -   **File Name**: Enter the file name or generated file code from open-epg.com.
+    -   **XMLTV feed URL**: Enter the XMLTV output URL from your EPG server (for example, `http://<server-ip>:<port>/<xmltv-path>`).
         
     -   **Track Full Schedule**: Enable this option if you want to track the full schedule (2 days). Note that enabling this may increase database size significantly.
-        
-    -   **Generated File Code**: Specify if you're using a custom file.
-  
-        ![Config flow](/images/config_flow.png)
-        
+
 4.  Select the channels you want to track from the dynamically fetched list.
     
 5.  Complete the setup to create sensors for the selected channels.
 
-### Custom files
-open-epg.com allows the creation of custom EPG files with selected channels. To create a custom file:
-1. Register for a free account at open-epg.com.
-2. Select channels to include in your custom EPG file.
-3. Once generated (updated daily), use the unique file ID (e.g., 122DjgdtAA), visible in the generated URL.
+The EPG server is installed and managed separately from this Home Assistant integration. Make sure the XMLTV feed URL is accessible from the Home Assistant host; when both services use Docker, use a shared network/service address where applicable. Existing entries created with the former Open EPG flow must be updated with the self-hosted server's XMLTV URL in the integration options.
 
 ## Assist Integration
 

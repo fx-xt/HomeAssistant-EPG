@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import logging
 import os
 import re
@@ -28,8 +29,9 @@ from homeassistant.helpers.update_coordinator import (
     UpdateFailed,
 )
 
-from .const import DOMAIN, ICON, OPEN_EPG_HEADERS
+from .const import DOMAIN, ICON, REQUEST_HEADERS
 from .guide_classes import Guide
+from .xmltv import parse_xmltv_channels
 from datetime import timedelta
 
 _LOGGER: Final = logging.getLogger(__name__)
@@ -44,6 +46,11 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
         self.config_options = config  # Store options from config entry
         self.hass = hass
         self._guide: Guide | None = None
+        xmltv_url = config.get("xmltv_url") or config_entry.data.get("xmltv_url")
+        cache_key = hashlib.sha256((xmltv_url or "").encode()).hexdigest()[:16]
+        self.file_path = hass.config.path(
+            "epg", f"{config_entry.entry_id}_{cache_key}.xml"
+        )
 
         # Define the update interval
         update_interval = timedelta(minutes=1)
@@ -62,17 +69,17 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
         return (datetime.datetime.now() - file_mod_time) > timedelta(hours=24)
 
     async def _async_update_data(self) -> Guide | None:
-        """Fetch data from API endpoint.
-
-        if not self.need_to_update(file_path):
-        """
+        """Fetch and parse the configured XMLTV feed."""
         _LOGGER.debug("Coordinator: Starting data update")
-        file_name = self.config_options.get("file_name")
-        generated = self.config_options.get("generated", False)
-        selected_channels = (
-            "ALL" if generated else self.config_options.get("selected_channels", [])
+        selected_channels = self.config_options.get("selected_channels", [])
+        xmltv_url = self.config_options.get("xmltv_url") or self.config_entry.data.get(
+            "xmltv_url"
         )
-        file_path = self.config_options.get("file_path")
+        if not xmltv_url:
+            raise UpdateFailed(
+                "Configure an XMLTV feed URL in the integration options."
+            )
+        file_path = self.file_path
         ignore_offset = self.config_options.get("ignore_timezone_offset")
         time_zone = await self.hass.async_add_executor_job(
             pytz.timezone, self.hass.config.time_zone
@@ -112,36 +119,25 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
                     file_path,
                     err,
                 )
-        if generated:
-            guide_url = f"https://www.open-epg.com/generate/{file_name}.xml"
-            selected_channels_param = "ALL"  # Guide class handles "ALL"
-        else:
-            # Ensure filename is clean for URL
-            clean_file_name = "".join(file_name.split()).lower()
-            guide_url = f"https://www.open-epg.com/files/{clean_file_name}.xml"
-            selected_channels_param = selected_channels
-
         session = async_get_clientsession(self.hass)
 
         guide = None
 
         try:
-            _LOGGER.debug("Coordinator: Fetching guide from %s", guide_url)
-            response = await session.get(guide_url, headers=OPEN_EPG_HEADERS)
+            _LOGGER.debug("Coordinator: Fetching XMLTV feed")
+            response = await session.get(xmltv_url, headers=REQUEST_HEADERS)
             response.raise_for_status()
             data = await response.text()
 
-            if data and "channel" in data:
-                _LOGGER.debug(
-                    f"Coordinator: Successfully fetched guide data for {file_name}"
-                )
+            if data and parse_xmltv_channels(data):
+                _LOGGER.debug("Coordinator: Successfully fetched XMLTV feed")
 
                 os.makedirs(os.path.dirname(file_path), exist_ok=True)
                 # Write the fetched data to the file asynchronously
                 await self.hass.async_add_executor_job(write_file, file_path, data)
                 # Parse the guide data
                 guide = await self.hass.async_add_executor_job(
-                    Guide, data, selected_channels_param, time_zone, ignore_offset
+                    Guide, data, selected_channels, time_zone, ignore_offset
                 )
                 _LOGGER.debug(
                     f"Coordinator: Guide parsed with {len(guide.channels()) if guide else 0} channels."
@@ -149,20 +145,22 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
                 self._guide = guide  # Store the latest guide
                 return guide
             else:
-                _LOGGER.error(
-                    f"Coordinator: No valid 'channel' data received from {guide_url}. Response snippet: {data[:200]}"
-                )
+                _LOGGER.error("Coordinator: XMLTV feed contains no channels.")
                 return self._guide  # Keep old data on error
 
         except aiohttp.ClientError as err:
-            _LOGGER.error(f"Coordinator: Error fetching guide from {guide_url}: {err}")
+            _LOGGER.error(
+                "Coordinator: XMLTV feed request failed (%s).", type(err).__name__
+            )
             return self._guide  # Keep old data on transient error
+        except ValueError as err:
+            raise UpdateFailed("The configured feed is not valid XMLTV.") from err
         except Exception as err:
             _LOGGER.exception(
-                f"Coordinator: Unexpected error during update for {file_name}: {err}"
+                "Coordinator: Unexpected error while updating the XMLTV feed: %s", err
             )
             # Raise UpdateFailed for unexpected errors
-            raise UpdateFailed(f"Unexpected error during update: {err}")
+            raise UpdateFailed("Unexpected error while updating the XMLTV feed.") from err
 
 
 async def async_setup_entry(
@@ -216,20 +214,6 @@ async def _create_entities(coordinator, config_entry):
     entities = []
     guide: Guide | None = coordinator.data
     config_options = config_entry.options
-    generated = config_options.get("generated", False)
-
-    if generated:
-        if guide:
-            entities.extend(
-                ChannelSensor(
-                    coordinator,
-                    channel.id,
-                    channel.name(),
-                    config_options,
-                )
-                for channel in guide.channels()
-            )
-        return entities
 
     for channel_id in config_options.get("selected_channels", []):
         channel = guide.get_channel_by_id(channel_id) if guide else None
@@ -249,15 +233,18 @@ async def _handle_update_channels(hass: HomeAssistant, config_entry: ConfigEntry
     entry_id_to_refresh = call.data.get("entry_id", config_entry.entry_id)
     coordinator_to_refresh = hass.data[DOMAIN].get(entry_id_to_refresh)
     if coordinator_to_refresh:
-        file_path = coordinator_to_refresh.config_options.get("file_path", [])
-        if Path(file_path).exists():
-            Path(file_path).rename(f"{file_path}.bak")
+        file_path = Path(coordinator_to_refresh.file_path)
+        backup_path = Path(f"{file_path}.bak")
+        if file_path.exists():
+            file_path.rename(backup_path)
         await coordinator_to_refresh.async_request_refresh()
-        if Path(file_path).exists():
+        if file_path.exists():
             _LOGGER.debug("update channels successful")
-            Path(f"{file_path}.bak").unlink()
+            backup_path.unlink(missing_ok=True)
         else:
             _LOGGER.debug("update channels failed")
+            if backup_path.exists():
+                backup_path.rename(file_path)
 
             raise HomeAssistantError(
                 f"Failed to update channels for entry {entry_id_to_refresh}"
@@ -386,8 +373,8 @@ class ChannelSensor(CoordinatorEntity[EpgDataUpdateCoordinator], SensorEntity):
         # Example device info - link sensor to the config entry's device
         self._attr_device_info = {
             "identifiers": {(DOMAIN, coordinator.config_entry.entry_id)},
-            "name": f"EPG {config_options.get('file_name', coordinator.config_entry.entry_id)}",
-            "manufacturer": "Open-EPG",  # Or your integration name
+            "name": f"EPG {coordinator.config_entry.title}",
+            "manufacturer": "HomeAssistant-EPG",
             "entry_type": "service",  # Or DEVICE_INFO_ENTRY_TYPE_SERVICE if imported
         }
         self._attr_name = f"{channel_name}"

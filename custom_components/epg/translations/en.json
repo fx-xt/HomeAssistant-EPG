@@ -3,12 +3,11 @@
     "step": {
       "user": {
         "data": {
-          "file_name": "File Name (Or Generated File Code)",
+          "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
-          "generated": "Generated File Code",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the file name as displayed on the Open EPG website. Or specify a generated file code if applicable."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server."
       },
       "channels": {
         "data": {
@@ -18,20 +17,19 @@
       }
     },
     "error": {
-      "no_channels": "No channels were found. Please verify the file name or generated code and try again.",
-      "invalid_file_name": "The file name appears to be invalid. Please double-check and try again. Visit the Open EPG website, click on 'Guides by Country', select your country, and enter the corresponding file name."
+      "cannot_connect": "Could not connect to the XMLTV feed. Check the URL and make sure it is reachable from Home Assistant.",
+      "invalid_feed": "The URL did not return an XMLTV feed with any channels."
     }
   },
   "options": {
     "step": {
       "init": {
         "data": {
-          "file_name": "File Name (Or Generated File Code) do not change!",
+          "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
-          "generated": "Generated File Code",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the file name as displayed on the Open EPG website. Or specify a generated file code if applicable."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server."
       },
       "channels": {
         "data": {
@@ -41,7 +39,8 @@
       }
     },
     "error": {
-      "no_channels": "No channels were found. Please verify the file name or generated code and try again."
+      "cannot_connect": "Could not connect to the XMLTV feed. Check the URL and make sure it is reachable from Home Assistant.",
+      "invalid_feed": "The URL did not return an XMLTV feed with any channels."
     }
   }
 }

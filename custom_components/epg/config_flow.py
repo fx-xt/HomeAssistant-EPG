@@ -1,65 +1,73 @@
-from homeassistant import config_entries
-import voluptuous as vol
-import os
-import re
+"""Config flow for the EPG integration."""
+
+from __future__ import annotations
+
 import logging
+from urllib.parse import urlsplit
+
 import aiohttp
-from typing import Final
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.exceptions import PlatformNotReady
-from homeassistant.core import HomeAssistant
-from .const import DOMAIN, OPEN_EPG_HEADERS
-from homeassistant.core import callback
+import voluptuous as vol
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-_LOGGER: Final = logging.getLogger(__name__)
+from .const import DOMAIN, REQUEST_HEADERS
+from .xmltv import parse_xmltv_channels
 
-
-# Helper functions
-def read_file(file):
-    with open(file, "r") as guide_file:
-        return guide_file.read()
+_LOGGER = logging.getLogger(__name__)
 
 
-def write_file(file, data):
-    with open(file, "w") as guide_file:
-        guide_file.write(data)
+def _base_schema(defaults: dict | None = None) -> vol.Schema:
+    """Build the URL and schedule settings schema."""
+    defaults = defaults or {}
+    return vol.Schema(
+        {
+            vol.Required("xmltv_url", default=defaults.get("xmltv_url", "")): cv.url,
+            vol.Required(
+                "full_schedule", default=defaults.get("full_schedule", False)
+            ): bool,
+            vol.Required(
+                "ignore_timezone_offset",
+                default=defaults.get("ignore_timezone_offset", False),
+            ): bool,
+        }
+    )
 
 
-first_step_schema = vol.Schema(
-    {
-        vol.Required("file_name"): str,
-        vol.Required("full_schedule", default=False): bool,
-        vol.Required("generated", default=False): bool,
-        vol.Required("ignore_timezone_offset", default=False): bool,
-    }
-)
+def _channels_schema(channels: dict[str, str], selected: list[str] | None = None):
+    """Build the channel selection schema."""
+    return vol.Schema(
+        {
+            vol.Required("channels", default=selected or []): cv.multi_select(
+                channels
+            )
+        }
+    )
 
 
-async def fetch_channel_list(hass: HomeAssistant, url):
-    """Fetch the channel_list from the URL"""
+async def fetch_channel_list(hass: HomeAssistant, url: str) -> str | None:
+    """Fetch the XMLTV document from the configured server."""
     session = async_get_clientsession(hass)
     try:
-        response = await session.get(url, headers=OPEN_EPG_HEADERS)
+        response = await session.get(url, headers=REQUEST_HEADERS)
         response.raise_for_status()
-        data = await response.text()
-        return data
-    except aiohttp.ClientError as error:
-        _LOGGER.error("Error fetching guide: %s", error)
+        return await response.text()
+    except (aiohttp.ClientError, TimeoutError) as error:
+        _LOGGER.error("XMLTV feed request failed (%s).", type(error).__name__)
+        return None
 
 
-async def _fetch_channels(hass: HomeAssistant, user_data):
-    """Fetch the list of channels from the guide."""
-    raw_name = user_data["file_name"]
-    file = "".join(raw_name.split()).lower()
-    # Check if the original name ends with a digit so it changed to merged or not
-    if re.search(r"\d$", raw_name):
-        url = f"https://www.open-epg.com/files/{file}.xml.txt"
-    else:
-        url = f"https://www.open-epg.com/merged/{file}.xml.txt"
-    channels = await fetch_channel_list(hass, url)
-
-    return channels.splitlines() if channels else None
+async def _fetch_channels(hass: HomeAssistant, url: str) -> dict[str, str] | None:
+    """Fetch channel IDs and display names from the XMLTV feed."""
+    data = await fetch_channel_list(hass, url)
+    if data is None:
+        return None
+    try:
+        return parse_xmltv_channels(data)
+    except ValueError:
+        _LOGGER.warning("The configured URL did not return valid XMLTV data.")
+        return {}
 
 
 class EPGConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -67,185 +75,117 @@ class EPGConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    def __init__(self):
-        self.user_data = {}  # Temporary storage for data across steps
-        self.available_channels = []  # Dynamically populated channel list
+    def __init__(self) -> None:
+        self.user_data: dict = {}
+        self.available_channels: dict[str, str] = {}
 
     async def async_step_user(self, user_input=None):
-        """Handle the initial step."""
+        """Handle the initial setup step."""
         errors = {}
-
         if user_input is not None:
-            if not user_input.get("generated"):
-                self.available_channels = await _fetch_channels(self.hass, user_input)
-                if not self.available_channels:
-                    errors["base"] = "invalid_file_name"
-                    return self.async_show_form(
-                        step_id="user",
-                        data_schema=first_step_schema,
-                        errors=errors,
-                    )
-            self.user_data.update(user_input)
-            return await self.async_step_channels()
+            self.available_channels = await _fetch_channels(
+                self.hass, user_input["xmltv_url"]
+            )
+            if self.available_channels is None:
+                errors["base"] = "cannot_connect"
+            elif not self.available_channels:
+                errors["base"] = "invalid_feed"
+            else:
+                self.user_data.update(user_input)
+                return await self.async_step_channels()
 
         return self.async_show_form(
             step_id="user",
-            data_schema=first_step_schema,
+            data_schema=_base_schema(),
             errors=errors,
         )
 
     async def async_step_channels(self, user_input=None):
         """Handle the channel selection step."""
-        errors = {}
-
-        if self.user_data["generated"]:
-            file_name = os.path.basename(self.user_data["file_name"])
-            self.user_data["file_path"] = os.path.join(
-                os.path.dirname(__file__), f"userfiles/{file_name}.xml"
-            )
-            return self.async_create_entry(
-                title=file_name,
-                data=self.user_data,
-                options=self.user_data,
-            )
-
         if user_input is not None:
             self.user_data["selected_channels"] = user_input["channels"]
-            file_name = os.path.basename(self.user_data["file_name"])
-            self.user_data["file_path"] = os.path.join(
-                os.path.dirname(__file__),
-                f"userfiles/{''.join(file_name.split()).lower()}.xml",
-            )
-
+            host = urlsplit(self.user_data["xmltv_url"]).hostname or "XMLTV"
             return self.async_create_entry(
-                title=file_name,
+                title=f"EPG ({host})",
                 data=self.user_data,
                 options=self.user_data,
             )
-
-        channel_options = list(
-            {
-                channel.split(";")[0]
-                for channel in self.available_channels
-                if channel.strip() and not channel.startswith("In total this list")
-            }
-        )
-        channel_options.sort()
-        data_schema = vol.Schema(
-            {vol.Required("channels", default=[]): cv.multi_select(channel_options)}
-        )
 
         return self.async_show_form(
             step_id="channels",
-            data_schema=data_schema,
-            errors=errors,
+            data_schema=_channels_schema(self.available_channels),
         )
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        """Return the options flow handler for the integration."""
+        """Return the options flow handler."""
         return EPGOptionsFlowHandler(config_entry)
 
 
 class EPGOptionsFlowHandler(config_entries.OptionsFlow):
-    """Handle options flow for EPG integration."""
+    """Handle options for the EPG integration."""
 
     def __init__(self, config_entry) -> None:
-        """Initialize options flow."""
-        self.defult_data = config_entry.options
-
-        self.user_data = {}  # Temporary storage for data across steps
-        self.available_channels = []  # Dynamically populated channel list
+        self._entry = config_entry
+        self.user_data: dict = {}
+        self.available_channels: dict[str, str] = {}
 
     async def async_step_init(self, user_input=None):
-        """Manage the options for the integration."""
-        errors = {}
-
+        """Manage integration options."""
         if user_input is not None:
             self.user_data.update(user_input)
             return await self.async_step_channels()
 
-        options_schema = vol.Schema(
-            {
-                vol.Required(
-                    "file_name", default=self.defult_data.get("file_name")
-                ): str,
-                vol.Required(
-                    "full_schedule", default=self.defult_data.get("full_schedule")
-                ): bool,
-                vol.Required(
-                    "generated", default=self.defult_data.get("generated")
-                ): bool,
-                vol.Required(
-                    "ignore_timezone_offset",
-                    default=self.defult_data.get("ignore_timezone_offset"),
-                ): bool,
-            }
-        )
-
+        current = {
+            **self._entry.data,
+            **self._entry.options,
+        }
         return self.async_show_form(
             step_id="init",
-            data_schema=options_schema,
-            errors=errors,
+            data_schema=_base_schema(current),
         )
 
     async def async_step_channels(self, user_input=None):
-        """Manage the channel selection step."""
+        """Manage the channel selection."""
         errors = {}
-
-        selected_channels = self.defult_data.get("selected_channels", [])
-
-        if self.user_data["generated"]:
-            file_name = os.path.basename(self.user_data["file_name"])
-            self.user_data["file_path"] = os.path.join(
-                os.path.dirname(__file__), f"userfiles/{file_name}.xml"
+        if not self.available_channels:
+            self.available_channels = await _fetch_channels(
+                self.hass, self.user_data["xmltv_url"]
             )
-            return self.async_create_entry(title="", data=self.user_data)
+            if self.available_channels is None:
+                errors["base"] = "cannot_connect"
+            elif not self.available_channels:
+                errors["base"] = "invalid_feed"
+
+        if errors:
+            return self.async_show_form(
+                step_id="init",
+                data_schema=_base_schema(self.user_data),
+                errors=errors,
+            )
 
         if user_input is not None:
             self.user_data["selected_channels"] = user_input["channels"]
-            file_name = os.path.basename(self.user_data["file_name"])
-            self.user_data["file_path"] = os.path.join(
-                os.path.dirname(__file__),
-                f"userfiles/{''.join(file_name.split()).lower()}.xml",
+            self.hass.config_entries.async_update_entry(
+                self._entry,
+                data={**self._entry.data, "xmltv_url": self.user_data["xmltv_url"]},
+                options=self.user_data,
             )
-            entry = self.hass.config_entries.async_get_entry(self.config_entry.entry_id)
-            if entry:
-                self.hass.config_entries.async_update_entry(
-                    entry, data=self.user_data, options=self.user_data
-                )
-                await self.hass.config_entries.async_reload(entry.entry_id)
-
+            await self.hass.config_entries.async_reload(self._entry.entry_id)
             return self.async_create_entry(title="", data=self.user_data)
-
-        if not self.available_channels:
-            self.available_channels = await _fetch_channels(self.hass, self.user_data)
-            if not self.available_channels:
-                errors["base"] = "no_channels"
-                return self.async_show_form(
-                    step_id="channels",
-                    data_schema=vol.Schema({}),
-                    errors=errors,
-                )
-        channel_options = list(
-            {
-                channel.split(";")[0]
-                for channel in self.available_channels
-                if channel.strip() and not channel.startswith("In total this list")
-            }
-        )
-        channel_options.sort()
-        data_schema = vol.Schema(
-            {
-                vol.Required("channels", default=selected_channels): cv.multi_select(
-                    channel_options
-                )
-            }
-        )
 
         return self.async_show_form(
             step_id="channels",
-            data_schema=data_schema,
-            errors=errors,
+            data_schema=_channels_schema(
+                self.available_channels,
+                [
+                    channel_id
+                    for channel_id in self.user_data.get(
+                        "selected_channels",
+                        self._entry.options.get("selected_channels", []),
+                    )
+                    if channel_id in self.available_channels.values()
+                ],
+            ),
         )

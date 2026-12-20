@@ -31,4 +31,4 @@ CHANNEL_SCHEMA: Final = vol.Schema(
     }
 )
 
-OPEN_EPG_HEADERS = {"User-Agent": "Mozilla/5.0"}
+REQUEST_HEADERS = {"User-Agent": "HomeAssistant-EPG"}

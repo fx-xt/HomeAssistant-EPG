@@ -2,6 +2,7 @@
 
 import ast
 import datetime
+import importlib.util
 from pathlib import Path
 
 COMPONENT = Path(__file__).parents[1] / "custom_components" / "epg"
@@ -19,7 +20,16 @@ def _function(filename: str, name: str):
     )
 
 
-def test_open_epg_requests_send_user_agent():
+def _xmltv_module():
+    module_spec = importlib.util.spec_from_file_location(
+        "xmltv", COMPONENT / "xmltv.py"
+    )
+    xmltv = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(xmltv)
+    return xmltv
+
+
+def test_xmltv_requests_send_user_agent():
     for filename, function_name in (
         ("config_flow.py", "fetch_channel_list"),
         ("sensor.py", "_async_update_data"),
@@ -56,6 +66,29 @@ def test_programme_date_is_an_iso_string():
     assert isinstance(result["date"], str)
 
 
+def test_xmltv_channel_parser_maps_display_names_to_ids():
+    channels = _xmltv_module().parse_xmltv_channels(
+        """<tv>
+          <channel id="news.hd"><display-name>News HD</display-name></channel>
+          <channel id="sports"><display-name>Sports</display-name></channel>
+        </tv>"""
+    )
+
+    assert channels == {
+        "News HD (news.hd)": "news.hd",
+        "Sports (sports)": "sports",
+    }
+
+
+def test_xmltv_channel_parser_rejects_malformed_xml():
+    try:
+        _xmltv_module().parse_xmltv_channels("<tv>")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Malformed XMLTV should be rejected")
+
+
 def test_current_programme_attributes_are_exposed():
     function = _function("sensor.py", "extra_state_attributes")
     assigned_keys = {
@@ -87,7 +120,7 @@ def test_first_refresh_runs_as_a_background_task():
     )
 
 
-def test_non_generated_entities_do_not_wait_for_coordinator_data():
+def test_selected_channel_entities_do_not_wait_for_coordinator_data():
     function = _function("sensor.py", "_create_entities")
     source = ast.unparse(function)
     assert "config_options.get('selected_channels', [])" in source

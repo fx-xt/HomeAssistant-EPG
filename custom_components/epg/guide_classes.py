@@ -200,28 +200,36 @@ class Guide:
         _LOGGER.debug(f"TIMEZONE: {time_zone}")
 
         for channel in soup.find_all("channel"):
-            display_name = next(channel.children)
+            channel_id = channel.get("id")
+            if not channel_id:
+                continue
+            display_name = channel.find("display-name")
+            display_name = (
+                display_name.get_text(strip=True)
+                if display_name
+                else channel_id
+            )
             lang = None
-            icon = "https://images.open-epg.com/1700.png"
+            icon = None
             if (
                 selected_channels == "ALL"
-                or display_name.text in selected_channels
-                or channel["id"] in selected_channels
+                or display_name in selected_channels
+                or channel_id in selected_channels
             ):
                 children = channel.findChildren()
                 for child in children:
                     if child.name == "display-name":
-                        display_name = child.text[:-3]
+                        display_name = child.get_text(strip=True)
                         lang = child.get("lang")
                         continue
                     if child.name == "icon":
                         icon = child.get("src")
                         continue
                 _channel = Channel(
-                    channel["id"], display_name, icon, lang, time_zone, ignore_offset
+                    channel_id, display_name, icon, lang, time_zone, ignore_offset
                 )
                 _LOGGER.debug("setting channel %s", display_name)
-                for prog in soup.find_all("programme", {"channel": channel["id"]}):
+                for prog in soup.find_all("programme", {"channel": channel_id}):
                     children = prog.findChildren()
                     title = "Not Available"
                     desc = ""
