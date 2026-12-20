@@ -70,7 +70,7 @@ async def _fetch_channels(hass: HomeAssistant, url: str) -> dict[str, str] | Non
         return {}
 
 
-class EPGConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for EPG."""
 
     VERSION = 1
