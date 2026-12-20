@@ -28,8 +28,10 @@ def _base_schema(defaults: dict | None = None) -> vol.Schema:
                 "full_schedule", default=defaults.get("full_schedule", False)
             ): bool,
             vol.Required(
-                "compact_attributes",
-                default=defaults.get("compact_attributes", False),
+                "assist_sensors",
+                default=defaults.get(
+                    "assist_sensors", defaults.get("compact_attributes", False)
+                ),
             ): bool,
             vol.Required(
                 "ignore_timezone_offset",

@@ -45,7 +45,7 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
     -   **XMLTV feed URL**: Enter the XMLTV output URL from your EPG server (for example, `http://<server-ip>:<port>/<xmltv-path>`).
         
     -   **Track Full Schedule**: Enable this option if you want to track the full schedule (2 days). Note that enabling this may increase database size significantly.
-    -   **Compact sensor attributes**: Enable this for Assist-friendly entities. It omits full schedule lists and descriptions while keeping the current and next programme details.
+    -   **Create compact Assist sensors**: Adds a current/next-only companion sensor for each channel. The regular channel sensor keeps its full schedule and descriptions.
 
 4.  All channels are selected by default and sorted by channel number; deselect any channels you do not want to track.
     
@@ -53,7 +53,7 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
 
 The EPG server is installed and managed separately from this Home Assistant integration. Make sure the XMLTV feed URL is accessible from the Home Assistant host; when both services use Docker, use a shared network/service address where applicable. Existing entries created with the former Open EPG flow must be updated with the self-hosted server's XMLTV URL in the integration options.
 
-For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure**, enable **Compact sensor attributes**, and save. This applies to every channel sensor in that entry. Disable it to restore the full schedule and descriptions.
+For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure**, enable **Create compact Assist sensors**, and save. This adds a compact companion for every channel. Expose the `Assist` sensors to Assist and leave the regular channel sensors unexposed there; the regular sensors continue to provide full schedule and description attributes for dashboards.
 
 ## Assist Integration
 

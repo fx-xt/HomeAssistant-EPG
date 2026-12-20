@@ -159,7 +159,48 @@ def test_current_programme_attributes_are_exposed():
     assert {"title", "start_time", "end_time"} <= assigned_keys
 
 
-def test_compact_attributes_keep_only_current_and_next_programme_data():
+def test_compact_assist_attributes_keep_only_current_and_next_programme_data():
+    function = _function("sensor.py", "_compact_channel_attributes")
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {}
+    exec(
+        compile(ast.fix_missing_locations(module), "sensor.py", "exec"),
+        namespace,
+    )
+
+    class FakeChannel:
+        id = "4.1"
+
+        def get_current_programme(self):
+            return SimpleNamespace(
+                title="Current show", start_hour="15:00", end_hour="16:00"
+            )
+
+        def get_next_programme(self):
+            return SimpleNamespace(
+                title="Next show",
+                start_hour="16:00",
+                end_hour="17:00",
+            )
+
+        def name(self):
+            return "Channel 4"
+
+    attributes = namespace["_compact_channel_attributes"](FakeChannel())
+
+    assert attributes["title"] == "Current show"
+    assert attributes["next_program_title"] == "Next show"
+    assert attributes["next_program_start_time"] == "16:00"
+    assert not {
+        "today",
+        "tomorrow",
+        "desc",
+        "sub_title",
+        "next_program_desc",
+    } & attributes.keys()
+
+
+def test_regular_sensor_keeps_full_schedule_and_descriptions():
     function = _function("sensor.py", "extra_state_attributes")
     function.decorator_list = []
     module = ast.Module(body=[function], type_ignores=[])
@@ -173,20 +214,22 @@ def test_compact_attributes_keep_only_current_and_next_programme_data():
         id = "4.1"
 
         def get_programmes_per_day(self):
-            raise AssertionError("Compact mode must omit the full schedule")
+            return {"today": {"15:00": {"title": "Current"}}, "tomorrow": {}}
 
         def get_programmes_for_today(self):
-            raise AssertionError("Compact mode must omit the full schedule")
+            return {"today": {"15:00": {"title": "Current"}}}
 
         def get_current_desc(self):
-            raise AssertionError("Compact mode must omit descriptions")
+            return "Current description"
 
         def get_current_subtitle(self):
-            raise AssertionError("Compact mode must omit subtitles")
+            return "Current episode"
 
         def get_current_programme(self):
             return SimpleNamespace(
-                title="Current show", start_hour="15:00", end_hour="16:00"
+                title="Current show",
+                start_hour="15:00",
+                end_hour="16:00",
             )
 
         def get_next_programme(self):
@@ -194,8 +237,8 @@ def test_compact_attributes_keep_only_current_and_next_programme_data():
                 title="Next show",
                 start_hour="16:00",
                 end_hour="17:00",
-                desc="Long description",
-                sub_title="Episode details",
+                desc="Next description",
+                sub_title="Next episode",
             )
 
         def name(self):
@@ -206,14 +249,13 @@ def test_compact_attributes_keep_only_current_and_next_programme_data():
 
     class FakeSensor:
         _channel_data = FakeChannel()
-        _config_options = {"compact_attributes": True, "full_schedule": True}
+        _config_options = {"full_schedule": True, "compact_attributes": True}
 
     attributes = namespace["extra_state_attributes"](FakeSensor())
 
-    assert attributes["title"] == "Current show"
-    assert attributes["next_program_title"] == "Next show"
-    assert attributes["next_program_start_time"] == "16:00"
-    assert not {"today", "tomorrow", "desc", "sub_title"} & attributes.keys()
+    assert "tomorrow" in attributes
+    assert attributes["desc"] == "Current description"
+    assert attributes["next_program_desc"] == "Next description"
 
 
 def test_first_refresh_runs_as_a_background_task():
@@ -238,3 +280,5 @@ def test_selected_channel_entities_do_not_wait_for_coordinator_data():
     source = ast.unparse(function)
     assert "config_options.get('selected_channels', [])" in source
     assert "channel.id if channel else channel_id" in source
+    assert "ChannelAssistSensor" in source
+    assert "assist_sensors" in source
