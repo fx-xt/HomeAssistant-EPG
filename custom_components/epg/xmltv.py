@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from xml.etree import ElementTree
+
+
+def _natural_sort_key(value: str) -> tuple[tuple[int, int | str], ...]:
+    """Sort identifiers by their numeric components and then text."""
+    return tuple(
+        (0, int(part)) if part.isdigit() else (1, part.casefold())
+        for part in re.split(r"(\d+)", value)
+    )
 
 
 def parse_xmltv_channels(xmltv: str) -> dict[str, str]:
@@ -35,4 +44,9 @@ def parse_xmltv_channels(xmltv: str) -> dict[str, str]:
         )
         channels[f"{display_name} ({channel_id})"] = channel_id
 
-    return channels
+    return dict(
+        sorted(
+            channels.items(),
+            key=lambda item: _natural_sort_key(item[1]),
+        )
+    )

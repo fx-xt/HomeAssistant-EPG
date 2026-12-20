@@ -56,6 +56,14 @@ def test_xmltv_url_validation_accepts_user_supplied_http_addresses():
     assert not is_valid("http://epg.example.test:invalid/guide.xml")
 
 
+def test_channel_selection_defaults_to_all_and_preserves_explicit_empty():
+    default_channels = _config_flow_function("_default_selected_channels")
+    channels = {"A (2.1)": "2.1", "B (2.2)": "2.2"}
+
+    assert default_channels(channels, None) == ["2.1", "2.2"]
+    assert default_channels(channels, []) == []
+
+
 def test_xmltv_requests_send_user_agent():
     for filename, function_name in (
         ("config_flow.py", "fetch_channel_list"),
@@ -105,6 +113,20 @@ def test_xmltv_channel_parser_maps_display_names_to_ids():
         "News HD (news.hd)": "news.hd",
         "Sports (sports)": "sports",
     }
+
+
+def test_xmltv_channels_are_sorted_naturally_by_channel_id():
+    channels = _xmltv_module().parse_xmltv_channels(
+        """<tv>
+          <channel id="10.1"><display-name>Ten</display-name></channel>
+          <channel id="2.10"><display-name>Two Ten</display-name></channel>
+          <channel id="2.2"><display-name>Two Two</display-name></channel>
+          <channel id="1.10"><display-name>One Ten</display-name></channel>
+          <channel id="2.1"><display-name>Two One</display-name></channel>
+        </tv>"""
+    )
+
+    assert list(channels.values()) == ["1.10", "2.1", "2.2", "2.10", "10.1"]
 
 
 def test_xmltv_channel_parser_rejects_malformed_xml():

@@ -46,7 +46,7 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
         
     -   **Track Full Schedule**: Enable this option if you want to track the full schedule (2 days). Note that enabling this may increase database size significantly.
 
-4.  Select the channels you want to track from the dynamically fetched list.
+4.  All channels are selected by default and sorted by channel number; deselect any channels you do not want to track.
     
 5.  Complete the setup to create sensors for the selected channels.
 

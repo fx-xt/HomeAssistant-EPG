@@ -45,26 +45,41 @@ def _valid_xmltv_url(url: str) -> bool:
     return parsed_url.scheme in {"http", "https"} and bool(parsed_url.hostname)
 
 
+def _default_selected_channels(
+    channels: dict[str, str], selected: list[str] | None
+) -> list[str]:
+    """Select all channels for a new entry, preserving explicit selections."""
+    return list(channels.values()) if selected is None else selected
+
+
 def _channels_schema(channels: dict[str, str], selected: list[str] | None = None):
     """Build the channel selection schema."""
     return vol.Schema(
         {
-            vol.Required("channels", default=selected or []): cv.multi_select(
-                channels
-            )
+            vol.Required(
+                "channels",
+                default=_default_selected_channels(channels, selected),
+            ): cv.multi_select(channels)
         }
     )
 
 
 async def fetch_channel_list(hass: HomeAssistant, url: str) -> str | None:
     """Fetch the XMLTV document from the configured server."""
+    _LOGGER.debug("Requesting XMLTV feed")
     session = async_get_clientsession(hass)
     try:
         response = await session.get(url, headers=REQUEST_HEADERS)
         response.raise_for_status()
-        return await response.text()
+        data = await response.text()
+        _LOGGER.debug("Received XMLTV feed response (%d bytes)", len(data))
+        return data
     except (aiohttp.ClientError, TimeoutError) as error:
-        _LOGGER.error("XMLTV feed request failed (%s).", type(error).__name__)
+        _LOGGER.error(
+            "XMLTV feed request failed (%s, HTTP status %s).",
+            type(error).__name__,
+            getattr(error, "status", "unknown"),
+        )
         return None
 
 
@@ -74,10 +89,12 @@ async def _fetch_channels(hass: HomeAssistant, url: str) -> dict[str, str] | Non
     if data is None:
         return None
     try:
-        return parse_xmltv_channels(data)
+        channels = parse_xmltv_channels(data)
     except ValueError:
         _LOGGER.warning("The configured URL did not return valid XMLTV data.")
         return {}
+    _LOGGER.info("Discovered %d channels in XMLTV feed", len(channels))
+    return channels
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -194,16 +211,18 @@ class EPGOptionsFlowHandler(config_entries.OptionsFlow):
             await self.hass.config_entries.async_reload(self._entry.entry_id)
             return self.async_create_entry(title="", data=self.user_data)
 
+        selected = self.user_data.get(
+            "selected_channels", self._entry.options.get("selected_channels")
+        )
         return self.async_show_form(
             step_id="channels",
             data_schema=_channels_schema(
                 self.available_channels,
-                [
+                None
+                if selected is None
+                else [
                     channel_id
-                    for channel_id in self.user_data.get(
-                        "selected_channels",
-                        self._entry.options.get("selected_channels", []),
-                    )
+                    for channel_id in selected
                     if channel_id in self.available_channels.values()
                 ],
             ),

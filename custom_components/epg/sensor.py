@@ -79,6 +79,10 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
             raise UpdateFailed(
                 "Configure an XMLTV feed URL in the integration options."
             )
+        _LOGGER.debug(
+            "Refreshing XMLTV guide for %d selected channels",
+            len(selected_channels),
+        )
         file_path = self.file_path
         ignore_offset = self.config_options.get("ignore_timezone_offset")
         time_zone = await self.hass.async_add_executor_job(
@@ -128,9 +132,14 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
             response = await session.get(xmltv_url, headers=REQUEST_HEADERS)
             response.raise_for_status()
             data = await response.text()
+            channel_map = parse_xmltv_channels(data) if data else {}
 
-            if data and parse_xmltv_channels(data):
-                _LOGGER.debug("Coordinator: Successfully fetched XMLTV feed")
+            if channel_map:
+                _LOGGER.debug(
+                    "Fetched XMLTV feed with %d channels (%d bytes)",
+                    len(channel_map),
+                    len(data),
+                )
 
                 os.makedirs(os.path.dirname(file_path), exist_ok=True)
                 # Write the fetched data to the file asynchronously
@@ -140,7 +149,8 @@ class EpgDataUpdateCoordinator(DataUpdateCoordinator[Guide | None]):
                     Guide, data, selected_channels, time_zone, ignore_offset
                 )
                 _LOGGER.debug(
-                    f"Coordinator: Guide parsed with {len(guide.channels()) if guide else 0} channels."
+                    "Parsed guide with %d selected channels",
+                    len(guide.channels()) if guide else 0,
                 )
                 self._guide = guide  # Store the latest guide
                 return guide
