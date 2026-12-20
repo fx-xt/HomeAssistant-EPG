@@ -47,6 +47,12 @@ def test_xmltv_url_field_uses_a_serializable_string_validator():
     assert "): str" in source
 
 
+def test_full_schedule_is_enabled_by_default_for_new_entries():
+    source = ast.unparse(_function("config_flow.py", "_base_schema"))
+
+    assert "defaults.get('full_schedule', True)" in source
+
+
 def test_xmltv_url_validation_accepts_user_supplied_http_addresses():
     is_valid = _config_flow_function("_valid_xmltv_url")
 
@@ -159,47 +165,6 @@ def test_current_programme_attributes_are_exposed():
     assert {"title", "start_time", "end_time"} <= assigned_keys
 
 
-def test_compact_assist_attributes_keep_only_current_and_next_programme_data():
-    function = _function("sensor.py", "_compact_channel_attributes")
-    module = ast.Module(body=[function], type_ignores=[])
-    namespace = {}
-    exec(
-        compile(ast.fix_missing_locations(module), "sensor.py", "exec"),
-        namespace,
-    )
-
-    class FakeChannel:
-        id = "4.1"
-
-        def get_current_programme(self):
-            return SimpleNamespace(
-                title="Current show", start_hour="15:00", end_hour="16:00"
-            )
-
-        def get_next_programme(self):
-            return SimpleNamespace(
-                title="Next show",
-                start_hour="16:00",
-                end_hour="17:00",
-            )
-
-        def name(self):
-            return "Channel 4"
-
-    attributes = namespace["_compact_channel_attributes"](FakeChannel())
-
-    assert attributes["title"] == "Current show"
-    assert attributes["next_program_title"] == "Next show"
-    assert attributes["next_program_start_time"] == "16:00"
-    assert not {
-        "today",
-        "tomorrow",
-        "desc",
-        "sub_title",
-        "next_program_desc",
-    } & attributes.keys()
-
-
 def test_regular_sensor_keeps_full_schedule_and_descriptions():
     function = _function("sensor.py", "extra_state_attributes")
     function.decorator_list = []
@@ -280,5 +245,5 @@ def test_selected_channel_entities_do_not_wait_for_coordinator_data():
     source = ast.unparse(function)
     assert "config_options.get('selected_channels', [])" in source
     assert "channel.id if channel else channel_id" in source
-    assert "ChannelAssistSensor" in source
-    assert "assist_sensors" in source
+    assert "ChannelSensor" in source
+    assert "ChannelAssistSensor" not in source

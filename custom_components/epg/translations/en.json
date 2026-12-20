@@ -5,10 +5,9 @@
         "data": {
           "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
-          "assist_sensors": "Create compact Assist sensors",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Compact Assist sensors contain only current and next programme details; regular channel sensors retain their full attributes."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Track Full Schedule includes today's and tomorrow's programmes and descriptions in the channel sensors."
       },
       "channels": {
         "data": {
@@ -29,10 +28,9 @@
         "data": {
           "xmltv_url": "XMLTV feed URL",
           "full_schedule": "Track Full Schedule (2 Days)",
-          "assist_sensors": "Create compact Assist sensors",
           "ignore_timezone_offset": "Ignore Timezone Offset (Fix for incorrect time shift)"
         },
-        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Compact Assist sensors contain only current and next programme details; regular channel sensors retain their full attributes."
+        "description": "Enter the URL of an XMLTV feed hosted by your EPG server. Track Full Schedule includes today's and tomorrow's programmes and descriptions in the channel sensors."
       },
       "channels": {
         "data": {

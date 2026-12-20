@@ -227,27 +227,14 @@ async def _create_entities(coordinator, config_entry):
 
     for channel_id in config_options.get("selected_channels", []):
         channel = guide.get_channel_by_id(channel_id) if guide else None
-        resolved_channel_id = channel.id if channel else channel_id
-        channel_name = channel.name() if channel else channel_id
         entities.append(
             ChannelSensor(
                 coordinator,
-                resolved_channel_id,
-                channel_name,
+                channel.id if channel else channel_id,
+                channel.name() if channel else channel_id,
                 config_options,
             )
         )
-        if config_options.get(
-            "assist_sensors", config_options.get("compact_attributes", False)
-        ):
-            entities.append(
-                ChannelAssistSensor(
-                    coordinator,
-                    resolved_channel_id,
-                    channel_name,
-                    config_options,
-                )
-            )
     return entities
 
 
@@ -467,51 +454,3 @@ class ChannelSensor(CoordinatorEntity[EpgDataUpdateCoordinator], SensorEntity):
         ret["channel_icon"] = channel.icon()
 
         return ret
-
-
-def _compact_channel_attributes(channel: Channel) -> dict[str, Any]:
-    """Return only the current and next programme details for Assist."""
-    current = channel.get_current_programme()
-    next_programme = channel.get_next_programme()
-    return {
-        "title": current.title if current else "Unavailable",
-        "start_time": current.start_hour if current else "Unavailable",
-        "end_time": current.end_hour if current else "Unavailable",
-        "next_program_title": (
-            next_programme.title if next_programme else "Unavailable"
-        ),
-        "next_program_start_time": (
-            next_programme.start_hour if next_programme else "Unavailable"
-        ),
-        "next_program_end_time": (
-            next_programme.end_hour if next_programme else "Unavailable"
-        ),
-        "channel_id": channel.id,
-        "channel_display_name": channel.name(),
-    }
-
-
-class ChannelAssistSensor(ChannelSensor):
-    """Compact companion sensor for Assist and voice queries."""
-
-    def __init__(
-        self,
-        coordinator: EpgDataUpdateCoordinator,
-        channel_id: str,
-        channel_name: str,
-        config_options: dict,
-    ) -> None:
-        """Initialize the compact sensor."""
-        super().__init__(coordinator, channel_id, channel_name, config_options)
-        self._attr_unique_id = (
-            f"{coordinator.config_entry.entry_id}_{channel_id}_assist"
-        )
-        self._attr_name = f"{channel_name} Assist"
-
-    @property
-    def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return compact current and next programme attributes."""
-        channel = self._channel_data
-        if not channel:
-            return None
-        return _compact_channel_attributes(channel)

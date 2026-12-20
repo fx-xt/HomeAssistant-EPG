@@ -44,8 +44,7 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
     
     -   **XMLTV feed URL**: Enter the XMLTV output URL from your EPG server (for example, `http://<server-ip>:<port>/<xmltv-path>`).
         
-    -   **Track Full Schedule**: Enable this option if you want to track the full schedule (2 days). Note that enabling this may increase database size significantly.
-    -   **Create compact Assist sensors**: Adds a current/next-only companion sensor for each channel. The regular channel sensor keeps its full schedule and descriptions.
+    -   **Track Full Schedule**: Enable this to include two days of programmes and descriptions in the existing channel sensors. This may increase database size.
 
 4.  All channels are selected by default and sorted by channel number; deselect any channels you do not want to track.
     
@@ -53,50 +52,11 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
 
 The EPG server is installed and managed separately from this Home Assistant integration. Make sure the XMLTV feed URL is accessible from the Home Assistant host; when both services use Docker, use a shared network/service address where applicable. Existing entries created with the former Open EPG flow must be updated with the self-hosted server's XMLTV URL in the integration options.
 
-For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure**, enable **Create compact Assist sensors**, and save. This adds a compact companion for every channel. Expose the `Assist` sensors to Assist and leave the regular channel sensors unexposed there; the regular sensors continue to provide full schedule and description attributes for dashboards.
+For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure** and enable **Track Full Schedule**. To use the schedule with Voice Assist, expose the existing channel sensor entities in **Settings > Voice assistants > Expose**. The regular channel sensors keep the full `today` and `tomorrow` attributes; no extra entities or custom prompt are required. If the model has trouble with context size, expose only the channels you ask about.
 
 ## Assist Integration
 
-You can integrate the EPG information with Home Assistant's assist feature using the following automation. **Please note that this is a basic implementation example and can be considered a "hack" to expose EPG sensor data to the Assist conversation agent.** You are free to modify the `command` triggers, the `id` of the automation, and even use a different conversation `agent_id` if you have other agents configured.
-
-To add this automation to your Home Assistant configuration, you can either:
-
-1.  **Use the Automation UI:** Go to **Settings > Automations & Scenes**, click on the **+** button to create a new automation, and then click on the three dots in the top right corner to select "Edit in YAML". Paste the YAML code below and save.
-2.  **Use configuration.yaml:** Add the automation directly to your `automations.yaml` file (or include it from your `configuration.yaml`).
-```yaml
-alias: TV Guide Information
-description: Provides TV program information by querying EPG entities.
-id: your_unique_automation_id
-triggers:
-  - trigger: conversation
-    command:
-      - what's on {channal}
-      - what's on {channal} at {time}
-      - what is playing on {channal}
-      - what is the program on {channal}
-      - tell me what's on {channal}
-      - what is next on {channal}
-      - what's playing next on {channal}
-      - when is {program_title} on
-      - when is {program_title} playing
-      - what time is {program_title} on
-      - is {program_title} on today
-      - is {program_title} on tomorrow
-conditions: []
-actions:
-  - action: conversation.process
-    metadata: {}
-    data:
-      agent_id: conversation.google_generative_ai
-      text: >-
-        '{{trigger.user_input.text }}? answer based on following information: {%
-        for entity in integration_entities("epg") %}{{ state_attr(entity,
-        "friendly_name") }} : current: {{ states(entity) }} {{state_attr(entity,
-        "today") }} {%- endfor %}'
-    response_variable: result
-  - set_conversation_response: "{{ result.response.speech.plain.speech }}"
-mode: single
-```
+Expose only the existing channel sensor entities that Voice Assist should use. Enable **Track Full Schedule** if questions can refer to programmes beyond the current and next show. The full schedule is available in each exposed entity's `today` and `tomorrow` attributes.
 
 ## Services
 

@@ -25,13 +25,7 @@ def _base_schema(defaults: dict | None = None) -> vol.Schema:
         {
             vol.Required("xmltv_url", default=defaults.get("xmltv_url", "")): str,
             vol.Required(
-                "full_schedule", default=defaults.get("full_schedule", False)
-            ): bool,
-            vol.Required(
-                "assist_sensors",
-                default=defaults.get(
-                    "assist_sensors", defaults.get("compact_attributes", False)
-                ),
+                "full_schedule", default=defaults.get("full_schedule", True)
             ): bool,
             vol.Required(
                 "ignore_timezone_offset",
