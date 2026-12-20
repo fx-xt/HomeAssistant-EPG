@@ -17,6 +17,7 @@
       }
     },
     "error": {
+      "invalid_url": "Введіть повну HTTP- або HTTPS-адресу XMLTV-стрічки.",
       "cannot_connect": "Не вдалося підключитися до XMLTV-стрічки. Перевірте URL і доступність із Home Assistant.",
       "invalid_feed": "За вказаним URL не знайдено XMLTV-стрічку з каналами."
     }
@@ -39,6 +40,7 @@
       }
     },
     "error": {
+      "invalid_url": "Введіть повну HTTP- або HTTPS-адресу XMLTV-стрічки.",
       "cannot_connect": "Не вдалося підключитися до XMLTV-стрічки. Перевірте URL і доступність із Home Assistant.",
       "invalid_feed": "За вказаним URL не знайдено XMLTV-стрічку з каналами."
     }

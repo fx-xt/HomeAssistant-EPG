@@ -23,7 +23,7 @@ def _base_schema(defaults: dict | None = None) -> vol.Schema:
     defaults = defaults or {}
     return vol.Schema(
         {
-            vol.Required("xmltv_url", default=defaults.get("xmltv_url", "")): cv.url,
+            vol.Required("xmltv_url", default=defaults.get("xmltv_url", "")): str,
             vol.Required(
                 "full_schedule", default=defaults.get("full_schedule", False)
             ): bool,
@@ -33,6 +33,16 @@ def _base_schema(defaults: dict | None = None) -> vol.Schema:
             ): bool,
         }
     )
+
+
+def _valid_xmltv_url(url: str) -> bool:
+    """Return whether the feed URL is an absolute HTTP(S) URL."""
+    try:
+        parsed_url = urlsplit(url)
+        parsed_url.port
+    except ValueError:
+        return False
+    return parsed_url.scheme in {"http", "https"} and bool(parsed_url.hostname)
 
 
 def _channels_schema(channels: dict[str, str], selected: list[str] | None = None):
@@ -83,16 +93,19 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the initial setup step."""
         errors = {}
         if user_input is not None:
-            self.available_channels = await _fetch_channels(
-                self.hass, user_input["xmltv_url"]
-            )
-            if self.available_channels is None:
-                errors["base"] = "cannot_connect"
-            elif not self.available_channels:
-                errors["base"] = "invalid_feed"
+            if not _valid_xmltv_url(user_input["xmltv_url"]):
+                errors["base"] = "invalid_url"
             else:
-                self.user_data.update(user_input)
-                return await self.async_step_channels()
+                self.available_channels = await _fetch_channels(
+                    self.hass, user_input["xmltv_url"]
+                )
+                if self.available_channels is None:
+                    errors["base"] = "cannot_connect"
+                elif not self.available_channels:
+                    errors["base"] = "invalid_feed"
+                else:
+                    self.user_data.update(user_input)
+                    return await self.async_step_channels()
 
         return self.async_show_form(
             step_id="user",
@@ -134,6 +147,12 @@ class EPGOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(self, user_input=None):
         """Manage integration options."""
         if user_input is not None:
+            if not _valid_xmltv_url(user_input["xmltv_url"]):
+                return self.async_show_form(
+                    step_id="init",
+                    data_schema=_base_schema(user_input),
+                    errors={"base": "invalid_url"},
+                )
             self.user_data.update(user_input)
             return await self.async_step_channels()
 

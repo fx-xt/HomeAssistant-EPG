@@ -4,6 +4,7 @@ import ast
 import datetime
 import importlib.util
 from pathlib import Path
+from urllib.parse import urlsplit
 
 COMPONENT = Path(__file__).parents[1] / "custom_components" / "epg"
 
@@ -27,6 +28,32 @@ def _xmltv_module():
     xmltv = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(xmltv)
     return xmltv
+
+
+def _config_flow_function(name: str):
+    function = _function("config_flow.py", name)
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {"urlsplit": urlsplit}
+    exec(compile(ast.fix_missing_locations(module), "config_flow.py", "exec"), namespace)
+    return namespace[name]
+
+
+def test_xmltv_url_field_uses_a_serializable_string_validator():
+    function = _function("config_flow.py", "_base_schema")
+    source = ast.unparse(function)
+
+    assert "cv.url" not in source
+    assert "): str" in source
+
+
+def test_xmltv_url_validation_accepts_user_supplied_http_addresses():
+    is_valid = _config_flow_function("_valid_xmltv_url")
+
+    assert is_valid("http://192.168.1.2:9191/output/epg")
+    assert is_valid("https://epg.example.test/xmltv.xml")
+    assert not is_valid("ftp://epg.example.test/guide.xml")
+    assert not is_valid("http:///guide.xml")
+    assert not is_valid("http://epg.example.test:invalid/guide.xml")
 
 
 def test_xmltv_requests_send_user_agent():

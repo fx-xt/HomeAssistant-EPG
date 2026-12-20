@@ -17,6 +17,7 @@
       }
     },
     "error": {
+      "invalid_url": "Enter a complete HTTP or HTTPS URL for the XMLTV feed.",
       "cannot_connect": "Could not connect to the XMLTV feed. Check the URL and make sure it is reachable from Home Assistant.",
       "invalid_feed": "The URL did not return an XMLTV feed with any channels."
     }
@@ -39,6 +40,7 @@
       }
     },
     "error": {
+      "invalid_url": "Enter a complete HTTP or HTTPS URL for the XMLTV feed.",
       "cannot_connect": "Could not connect to the XMLTV feed. Check the URL and make sure it is reachable from Home Assistant.",
       "invalid_feed": "The URL did not return an XMLTV feed with any channels."
     }
