@@ -52,6 +52,11 @@ def _default_selected_channels(
     return list(channels.values()) if selected is None else selected
 
 
+def _channel_options(channels: dict[str, str]) -> dict[str, str]:
+    """Map channel IDs to display labels for multi-select validation."""
+    return {channel_id: label for label, channel_id in channels.items()}
+
+
 def _channels_schema(channels: dict[str, str], selected: list[str] | None = None):
     """Build the channel selection schema."""
     return vol.Schema(
@@ -59,7 +64,7 @@ def _channels_schema(channels: dict[str, str], selected: list[str] | None = None
             vol.Required(
                 "channels",
                 default=_default_selected_channels(channels, selected),
-            ): cv.multi_select(channels)
+            ): cv.multi_select(_channel_options(channels))
         }
     )
 

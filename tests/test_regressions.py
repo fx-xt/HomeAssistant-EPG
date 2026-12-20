@@ -64,6 +64,12 @@ def test_channel_selection_defaults_to_all_and_preserves_explicit_empty():
     assert default_channels(channels, []) == []
 
 
+def test_channel_options_use_ids_as_validated_values_and_names_as_labels():
+    channel_options = _config_flow_function("_channel_options")
+
+    assert channel_options({"News (4.1)": "4.1"}) == {"4.1": "News (4.1)"}
+
+
 def test_xmltv_requests_send_user_agent():
     for filename, function_name in (
         ("config_flow.py", "fetch_channel_list"),
