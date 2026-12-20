@@ -52,11 +52,13 @@ The integration now uses Home Assistant's UI configuration flow, making it easie
 
 The EPG server is installed and managed separately from this Home Assistant integration. Make sure the XMLTV feed URL is accessible from the Home Assistant host; when both services use Docker, use a shared network/service address where applicable. Existing entries created with the former Open EPG flow must be updated with the self-hosted server's XMLTV URL in the integration options.
 
-For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure** and enable **Track Full Schedule**. To use the schedule with Voice Assist, expose the existing channel sensor entities in **Settings > Voice assistants > Expose**. The regular channel sensors keep the full `today` and `tomorrow` attributes; no extra entities or custom prompt are required. If the model has trouble with context size, expose only the channels you ask about.
+For an existing entry, open **Settings > Devices & Services > HA-EPG > Configure** and enable **Track Full Schedule** to retain the full `today` and `tomorrow` schedules on channel sensors.
 
 ## Assist Integration
 
-Expose only the existing channel sensor entities that Voice Assist should use. Enable **Track Full Schedule** if questions can refer to programmes beyond the current and next show. The full schedule is available in each exposed entity's `today` and `tomorrow` attributes.
+Expose the channel sensor entities that Assist should be able to query in **Settings > Voice assistants > Expose**. HA-EPG contributes a read-only `epg__get_programme` tool to Home Assistant's Assist LLM API. It looks up the programme on an exposed channel at a requested ISO 8601 date and time, so the model does not have to infer future listings from the current sensor state or load the full schedule into its context.
+
+Conversation agents must support Home Assistant's LLM tools. For an external MCP client, configure Home Assistant's MCP Server integration to use the **Assist** API. The basic `GetLiveContext` result only includes entity state and does not provide this schedule lookup tool by itself. The existing channel sensors and their schedule attributes remain available for dashboards; no extra sensors or custom prompt are required.
 
 ## Services
 

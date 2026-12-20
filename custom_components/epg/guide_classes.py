@@ -170,6 +170,29 @@ class Channel:
             None,
         )
 
+    def get_programme_at(self, at: datetime) -> dict[str, str] | None:
+        """Return the programme airing at a timezone-aware datetime."""
+        programme = next(
+            (
+                item
+                for item in self._programmes
+                if item._start <= at < item._stop
+            ),
+            None,
+        )
+        if programme is None:
+            return None
+
+        return {
+            "title": programme.title,
+            "description": programme.desc or "No description",
+            "subtitle": programme.sub_title or "No subtitle",
+            "start_datetime": programme._start.astimezone(
+                self._time_zone
+            ).isoformat(),
+            "end_datetime": programme._stop.astimezone(self._time_zone).isoformat(),
+        }
+
     def get_current_title(self) -> str:
         p = self.get_current_programme()
         if p is None:

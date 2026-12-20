@@ -165,6 +165,150 @@ def test_current_programme_attributes_are_exposed():
     assert {"title", "start_time", "end_time"} <= assigned_keys
 
 
+def test_channel_can_find_programme_at_requested_timezone_aware_time():
+    function = next(
+        node
+        for node in ast.walk(_tree("guide_classes.py"))
+        if isinstance(node, ast.FunctionDef) and node.name == "get_programme_at"
+    )
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {"datetime": datetime.datetime}
+    exec(
+        compile(ast.fix_missing_locations(module), "guide_classes.py", "exec"),
+        namespace,
+    )
+
+    class FakeProgramme:
+        def __init__(self, start, stop):
+            self._start = start
+            self._stop = stop
+            self.title = "Evening News"
+            self.desc = "Local and national headlines."
+            self.sub_title = "Sunday edition"
+
+    class FakeChannel:
+        _time_zone = datetime.timezone(datetime.timedelta(hours=-6))
+        _programmes = [
+            FakeProgramme(
+                datetime.datetime(2026, 12, 21, 3, tzinfo=datetime.timezone.utc),
+                datetime.datetime(2026, 12, 21, 4, tzinfo=datetime.timezone.utc),
+            )
+        ]
+
+    get_programme_at = namespace["get_programme_at"]
+    result = get_programme_at(
+        FakeChannel(),
+        datetime.datetime(
+            2026, 12, 20, 21, tzinfo=datetime.timezone(datetime.timedelta(hours=-6))
+        ),
+    )
+
+    assert result["title"] == "Evening News"
+    assert result["description"] == "Local and national headlines."
+    assert result["start_datetime"] == "2026-12-20T21:00:00-06:00"
+    assert get_programme_at(
+        FakeChannel(),
+        datetime.datetime(
+            2026, 12, 20, 22, tzinfo=datetime.timezone(datetime.timedelta(hours=-6))
+        ),
+    ) is None
+
+
+def test_epg_llm_tool_is_restricted_to_the_assist_api_and_exposed_channels():
+    source = (COMPONENT / "llm.py").read_text()
+
+    assert 'api_id != llm.LLM_API_ASSIST' in source
+    assert "async_should_expose(hass, assistant, entity_id)" in source
+    assert 'name = f"{DOMAIN}__get_programme"' in source
+    assert "_lookup_programme(channels, channel_query, requested_at)" in source
+
+
+def test_llm_lookup_returns_the_programme_for_a_channel_and_local_time():
+    from typing import Any
+    from zoneinfo import ZoneInfo
+
+    nodes = [
+        node
+        for node in ast.walk(_tree("llm.py"))
+        if isinstance(node, ast.FunctionDef)
+        and node.name in {"_channel_matches", "_lookup_programme"}
+    ]
+    module = ast.Module(body=nodes, type_ignores=[])
+
+    class FakeChannel:
+        id = "4.1"
+
+        def name(self):
+            return "FOX WDAF Kansas City MO"
+
+        def get_programme_at(self, at):
+            return {
+                "title": "FOX 4 News at 9 PM",
+                "description": "Local news.",
+                "subtitle": "Sunday edition",
+                "start_datetime": "2026-12-20T21:00:00-06:00",
+                "end_datetime": "2026-12-20T22:00:00-06:00",
+            }
+
+    coordinator = SimpleNamespace(
+        hass=SimpleNamespace(config=SimpleNamespace(time_zone="America/Chicago"))
+    )
+    namespace = {
+        "Any": Any,
+        "Channel": FakeChannel,
+        "EpgDataUpdateCoordinator": type("FakeCoordinator", (), {}),
+        "HomeAssistantError": ValueError,
+        "datetime": datetime.datetime,
+        "dt_util": SimpleNamespace(get_time_zone=ZoneInfo),
+        "re": __import__("re"),
+    }
+    exec(
+        compile(ast.fix_missing_locations(module), "llm.py", "exec"),
+        namespace,
+    )
+
+    result = namespace["_lookup_programme"](
+        [(coordinator, FakeChannel())],
+        "FOX 4.1",
+        datetime.datetime(
+            2026,
+            12,
+            20,
+            21,
+            tzinfo=ZoneInfo("America/Chicago"),
+        ),
+    )
+
+    assert result["found"] is True
+    assert result["title"] == "FOX 4 News at 9 PM"
+    assert result["channel_id"] == "4.1"
+    assert result["requested_at"] == "2026-12-20T21:00:00-06:00"
+
+
+def test_llm_lookup_interprets_offset_free_datetime_in_home_assistant_timezone():
+    from zoneinfo import ZoneInfo
+
+    function = _function("llm.py", "_parse_requested_time")
+    module = ast.Module(body=[function], type_ignores=[])
+    namespace = {
+        "datetime": datetime.datetime,
+        "dt_util": SimpleNamespace(get_time_zone=ZoneInfo),
+        "HomeAssistant": object,
+        "HomeAssistantError": ValueError,
+    }
+    exec(
+        compile(ast.fix_missing_locations(module), "llm.py", "exec"),
+        namespace,
+    )
+    hass = SimpleNamespace(
+        config=SimpleNamespace(time_zone="America/Chicago")
+    )
+
+    parsed = namespace["_parse_requested_time"](hass, "2026-12-20T21:00:00")
+
+    assert parsed.isoformat() == "2026-12-20T21:00:00-06:00"
+
+
 def test_regular_sensor_keeps_full_schedule_and_descriptions():
     function = _function("sensor.py", "extra_state_attributes")
     function.decorator_list = []
